@@ -1811,34 +1811,15 @@
         const sunTitle = `太阳（当前 ${nowClockStr} · 日出 ${state.sunriseLabel} / 日落 ${state.sunsetLabel}）`;
         const moonTitle = `月亮：${moonName}（照明 ${moonPct}% · 月出 ${state.moonriseLabel} / 月落 ${state.moonsetLabel}）`;
 
-        const timePointerHtml = (!state.isDaytime && !state.isMoonVisible)
-          ? (() => {
-              const ux = Math.cos(nowAngle);
-              const uy = -Math.sin(nowAngle);
-              const tx = Math.sin(nowAngle);
-              const ty = Math.cos(nowAngle);
-              const tipR = R - 3.0;
-              const tailR = R - 7.6;
-              const wingR = tipR - 2.0;
-              const wingW = 1.8;
-              const tailX = cx + tailR * ux;
-              const tailY = cy + tailR * uy;
-              const shaftEndX = cx + (tipR - 0.2) * ux;
-              const shaftEndY = cy + (tipR - 0.2) * uy;
-              const tipX = cx + tipR * ux;
-              const tipY = cy + tipR * uy;
-              const w1x = cx + wingR * ux - wingW * tx;
-              const w1y = cy + wingR * uy - wingW * ty;
-              const w2x = cx + wingR * ux + wingW * tx;
-              const w2y = cy + wingR * uy + wingW * ty;
-              return `
-                <g fill="none" stroke="#536873" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round">
-                  <title>当前时刻 ${nowClockStr}（日月皆未升起）</title>
-                  <line x1="${tailX.toFixed(2)}" y1="${tailY.toFixed(2)}" x2="${shaftEndX.toFixed(2)}" y2="${shaftEndY.toFixed(2)}" />
-                  <polyline points="${w1x.toFixed(2)},${w1y.toFixed(2)} ${tipX.toFixed(2)},${tipY.toFixed(2)} ${w2x.toFixed(2)},${w2y.toFixed(2)}" />
-                </g>
-              `;
-            })()
+        const starElementHtml = (!state.isDaytime && !state.isMoonVisible)
+          ? `
+            <g transform="translate(${sx.toFixed(2)}, ${sy.toFixed(2)})">
+              <title>当前时刻 ${nowClockStr}（日月皆未升起）</title>
+              <circle cx="0" cy="0" r="6.2" fill="url(#starHaloGrad)" />
+              <path d="M 0 -4.2 L 1.3 -1.3 L 4.2 0 L 1.3 1.3 L 0 4.2 L -1.3 1.3 L -4.2 0 L -1.3 -1.3 Z"
+                    fill="url(#starBodyGrad)" stroke="#c28506" stroke-width="0.5" stroke-linejoin="round" />
+            </g>
+          `
           : '';
 
         const sunElementHtml = state.isDaytime
@@ -1877,6 +1858,15 @@
                 <stop offset="0%" stop-color="rgba(56, 189, 248, 0.28)" />
                 <stop offset="100%" stop-color="rgba(56, 189, 248, 0)" />
               </radialGradient>
+              <radialGradient id="starBodyGrad" cx="40%" cy="35%" r="65%">
+                <stop offset="0%" stop-color="#fff7ae" />
+                <stop offset="55%" stop-color="#facc15" />
+                <stop offset="100%" stop-color="#eab308" />
+              </radialGradient>
+              <radialGradient id="starHaloGrad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="rgba(250, 204, 21, 0.40)" />
+                <stop offset="100%" stop-color="rgba(250, 204, 21, 0)" />
+              </radialGradient>
             </defs>
 
             ${moonSectorHtml}
@@ -1895,7 +1885,7 @@
             <circle cx="${cx}" cy="${cy}" r="2.3" fill="#566b76" />
 
             ${moonMarkersHtml}
-            ${timePointerHtml}
+            ${starElementHtml}
             ${moonElementHtml}
             ${sunElementHtml}
           </svg>
