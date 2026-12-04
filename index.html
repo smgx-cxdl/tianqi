@@ -373,9 +373,6 @@
       font-size: 17.5px;
     }
 
-    
-    }
-
     .weather-panel-title {
       gap: 6px;
     }
@@ -1186,9 +1183,9 @@
                         <stop offset="100%" stop-color="rgba(250, 204, 21, 0)" />
                       </radialGradient>
                     </defs>
-                   <circle cx="10" cy="10" r="7.6" fill="url(#hdrStarHaloGrad)" />
-<path d="M 10 4.8 L 11.6 8.4 L 15.2 10 L 11.6 11.6 L 10 15.2 L 8.4 11.6 L 4.8 10 L 8.4 8.4 Z"
-      fill="url(#hdrStarBodyGrad)" stroke="#c28506" stroke-width="0.5" stroke-linejoin="round" />
+                    <circle cx="10" cy="10" r="7.6" fill="url(#hdrStarHaloGrad)" />
+                    <path d="M 10 4.8 L 11.6 8.4 L 15.2 10 L 11.6 11.6 L 10 15.2 L 8.4 11.6 L 4.8 10 L 8.4 8.4 Z"
+                          fill="url(#hdrStarBodyGrad)" stroke="#c28506" stroke-width="0.5" stroke-linejoin="round" />
                   </svg>
                 </span>
               </span>
@@ -1586,16 +1583,19 @@
         return '残月';
       }
 
-      function buildMoonPhaseSvg(cx, cy, r, phase, fraction, isSouthernHemisphere) {
+      function buildMoonPhaseSvg(cx, cy, r, phase, fraction, isSouthernHemisphere, isDarkBg) {
         const flipAttr = isSouthernHemisphere ? ' transform="scale(-1, 1)"' : '';
-        // 浅灰圆形暗面底盘 + 清晰细边框：轻盈通透不发黑，又能遮住圆环与刻度、保持清楚轮廓
-        const baseDisc = `<circle cx="0" cy="0" r="${r}" fill="#cfd8de" stroke="#8398a6" stroke-width="0.65" />`;
+        const darkFill = isDarkBg ? '#2e4b6a' : '#cfd8de';
+        const darkStroke = isDarkBg ? '#6489ad' : '#8398a6';
+        const litFill = isDarkBg ? '#7dd3fc' : '#38bdf8';
+        const litStroke = isDarkBg ? '#bae6fd' : '#0ea5e9';
+        const baseDisc = `<circle cx="0" cy="0" r="${r}" fill="${darkFill}" stroke="${darkStroke}" stroke-width="0.65" />`;
         let moonShape = '';
 
         if (fraction <= 0.015) {
           moonShape = baseDisc;
         } else if (fraction >= 0.985) {
-          moonShape = `<circle cx="0" cy="0" r="${r}" fill="#38bdf8" stroke="#0284c7" stroke-width="0.6" />`;
+          moonShape = `<circle cx="0" cy="0" r="${r}" fill="${litFill}" stroke="${litStroke}" stroke-width="0.6" />`;
         } else {
           const rx = Math.max(0.01, Math.abs(Math.cos(phase * 2 * Math.PI)) * r);
           let d = '';
@@ -1608,7 +1608,7 @@
           }
           moonShape = `
             ${baseDisc}
-            <path d="${d}" fill="#38bdf8" stroke="#0ea5e9" stroke-width="0.35" stroke-linejoin="round" />
+            <path d="${d}" fill="${litFill}" stroke="${litStroke}" stroke-width="0.35" stroke-linejoin="round" />
           `;
         }
 
@@ -1637,7 +1637,8 @@
             6.4,
             cState.moonIllum.phase,
             cState.moonIllum.fraction,
-            cState.lat < 0
+            cState.lat < 0,
+            false
           );
         }
         if (moonBadge) {
@@ -1730,6 +1731,54 @@
         };
       }
 
+      function mixRgb(c1, c2, t) {
+        const k = Math.max(0, Math.min(1, t));
+        const r = Math.round(c1[0] + (c2[0] - c1[0]) * k);
+        const g = Math.round(c1[1] + (c2[1] - c1[1]) * k);
+        const b = Math.round(c1[2] + (c2[2] - c1[2]) * k);
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+
+      function sampleGradientStops(stops, t) {
+        const k = Math.max(0, Math.min(1, t));
+        for (let i = 0; i < stops.length - 1; i++) {
+          const a = stops[i];
+          const b = stops[i + 1];
+          if (k >= a.pos && k <= b.pos) {
+            const localT = (b.pos === a.pos) ? 0 : (k - a.pos) / (b.pos - a.pos);
+            return mixRgb(a.rgb, b.rgb, localT);
+          }
+        }
+        const last = stops[stops.length - 1].rgb;
+        return `rgb(${last[0]}, ${last[1]}, ${last[2]})`;
+      }
+
+      function buildSectorArcPath(cx, cy, R, startH, endH) {
+        const a1 = timeTo24hAngle(startH);
+        const a2 = timeTo24hAngle(endH);
+        const x1 = cx + R * Math.cos(a1);
+        const y1 = cy - R * Math.sin(a1);
+        const x2 = cx + R * Math.cos(a2);
+        const y2 = cy - R * Math.sin(a2);
+        let dur = endH - startH;
+        while (dur < 0) dur += 24;
+        while (dur >= 24) dur -= 24;
+        const largeArc = dur > 12 ? 1 : 0;
+        return `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${R} ${R} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+      }
+
+      function buildTwilightSlicesHtml(cx, cy, R, startH, totalH, stops, steps) {
+        if (totalH <= 0.02) return '';
+        let html = '';
+        for (let i = 0; i < steps; i++) {
+          const sH = startH + (totalH * i) / steps;
+          const eH = startH + (totalH * (i + 1)) / steps + (i < steps - 1 ? 0.015 : 0);
+          const color = sampleGradientStops(stops, (i + 0.5) / steps);
+          html += `<path d="${buildSectorArcPath(cx, cy, R, sH, eH)}" fill="${color}" />`;
+        }
+        return html;
+      }
+
       function buildCelestialSvg(state) {
         const cx = 88;
         const cy = 88;
@@ -1752,28 +1801,67 @@
         const ry1 = cy - R * Math.sin(aRise);
         const rx2 = cx + R * Math.cos(aSet);
         const ry2 = cy - R * Math.sin(aSet);
-        const dayLargeArc = (hSet - hRise) > 12 ? 1 : 0;
-        const nightLargeArc = (24 - (hSet - hRise)) > 12 ? 1 : 0;
 
-        const moonSectorHtml = `
-          <path d="M ${cx} ${cy} L ${rx2.toFixed(2)} ${ry2.toFixed(2)} A ${R} ${R} 0 ${nightLargeArc} 1 ${rx1.toFixed(2)} ${ry1.toFixed(2)} Z"
-                fill="rgba(116, 138, 154, 0.14)" />
-        `;
+        // === 表盘昼夜与灰色渐变配色 ===
+        // 如需测试其它夜色，只需替换下面 nightRgb 即可：
+        // · 幽兰谧蓝（默认）：[34, 62, 92]   (#223e5c)
+        // · 纯黑夜：          [24, 28, 34]   (#181c22)
+        // · 浅雾蓝：          [214, 224, 234] (#d6e0ea，若改浅色夜区可把 nightIsDark 改为 false)
+        const dayRgb = [255, 255, 255];         // #ffffff 纯净白昼
+        const twilightLightRgb = [228, 231, 235]; // #e4e7eb 浅银灰
+        const twilightGrayRgb = [166, 173, 182];  // #a6adb6 日出/日落中性灰
+        const twilightDeepRgb = [96, 108, 124];   // #606c7c 深暮灰
+        const nightRgb = [34, 62, 92];            // #223e5c 幽兰谧蓝
+        const nightIsDark = true;
 
-        const daySectorHtml = `
-          <path d="M ${cx} ${cy} L ${rx1.toFixed(2)} ${ry1.toFixed(2)} A ${R} ${R} 0 ${dayLargeArc} 1 ${rx2.toFixed(2)} ${ry2.toFixed(2)} Z"
-                fill="#fcfbf7" />
-          <path d="M ${cx} ${cy} L ${rx1.toFixed(2)} ${ry1.toFixed(2)} A ${R} ${R} 0 ${dayLargeArc} 1 ${rx2.toFixed(2)} ${ry2.toFixed(2)} Z"
-                fill="rgba(245, 184, 65, 0.20)" />
-        `;
+        const dayDur = hSet - hRise;
+        const nightDur = 24 - dayDur;
+        let sectorsHtml = '';
 
-        const sectorSolidLinesHtml = `
-          <line x1="${cx}" y1="${cy}" x2="${rx1.toFixed(2)}" y2="${ry1.toFixed(2)}"
-                stroke="#d68536" stroke-width="1.15" opacity="0.88" />
-          <line x1="${cx}" y1="${cy}" x2="${rx2.toFixed(2)}" y2="${ry2.toFixed(2)}"
-                stroke="#d68536" stroke-width="1.15" opacity="0.88" />
-          <circle cx="${rx1.toFixed(2)}" cy="${ry1.toFixed(2)}" r="1.9" fill="#e68228" />
-          <circle cx="${rx2.toFixed(2)}" cy="${ry2.toFixed(2)}" r="1.9" fill="#e68228" />
+        if (dayDur > 0.2 && nightDur > 0.2) {
+          const preDawn = Math.min(0.85, nightDur * 0.35);
+          const postDawn = Math.min(0.45, dayDur * 0.25);
+          const preDusk = Math.min(0.45, dayDur * 0.25);
+          const postDusk = Math.min(0.85, nightDur * 0.35);
+
+          const dawnSpan = preDawn + postDawn;
+          const duskSpan = preDusk + postDusk;
+          const posRise = preDawn / dawnSpan;
+          const posSet = preDusk / duskSpan;
+
+          const dawnStops = [
+            { pos: 0, rgb: nightRgb },
+            { pos: posRise * 0.45, rgb: twilightDeepRgb },
+            { pos: posRise, rgb: twilightGrayRgb },
+            { pos: posRise + (1 - posRise) * 0.5, rgb: twilightLightRgb },
+            { pos: 1, rgb: dayRgb }
+          ];
+          const duskStops = [
+            { pos: 0, rgb: dayRgb },
+            { pos: posSet * 0.5, rgb: twilightLightRgb },
+            { pos: posSet, rgb: twilightGrayRgb },
+            { pos: posSet + (1 - posSet) * 0.55, rgb: twilightDeepRgb },
+            { pos: 1, rgb: nightRgb }
+          ];
+
+          const pureNightPath = buildSectorArcPath(cx, cy, R, hSet + postDusk, hRise - preDawn);
+          const pureDayPath = buildSectorArcPath(cx, cy, R, hRise + postDawn, hSet - preDusk);
+
+          sectorsHtml = `
+            <circle cx="${cx}" cy="${cy}" r="${R}" fill="#ffffff" />
+            <path d="${pureNightPath}" fill="rgb(${nightRgb.join(',')})" />
+            <path d="${pureDayPath}" fill="rgb(${dayRgb.join(',')})" />
+            ${buildTwilightSlicesHtml(cx, cy, R, hRise - preDawn, dawnSpan, dawnStops, 24)}
+            ${buildTwilightSlicesHtml(cx, cy, R, hSet - preDusk, duskSpan, duskStops, 24)}
+          `;
+        } else {
+          const fullColor = state.isDaytime ? `rgb(${dayRgb.join(',')})` : `rgb(${nightRgb.join(',')})`;
+          sectorsHtml = `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${fullColor}" />`;
+        }
+
+        const sectorHorizonDotsHtml = `
+          <circle cx="${rx1.toFixed(2)}" cy="${ry1.toFixed(2)}" r="2.0" fill="#e68228" stroke="#fcfbf7" stroke-width="0.45" />
+          <circle cx="${rx2.toFixed(2)}" cy="${ry2.toFixed(2)}" r="2.0" fill="#e68228" stroke="#fcfbf7" stroke-width="0.45" />
         `;
 
         const sunRiseExtR = Math.abs(Math.sin(aRise)) < 0.22 ? R + 17.5 : R + 16.0;
@@ -1804,9 +1892,8 @@
           const y1 = cy - rIn * Math.sin(ang);
           const x2 = cx + rOut * Math.cos(ang);
           const y2 = cy - rOut * Math.sin(ang);
-          dialTicksHtml += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${isMajor ? '#cad3d8' : '#d8e0e4'}" stroke-width="${isMajor ? '1.4' : '0.95'}" stroke-linecap="round" />`;
+          dialTicksHtml += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="rgba(148, 174, 194, 0.72)" stroke-width="${isMajor ? '1.4' : '0.95'}" stroke-linecap="round" />`;
 
-          // 数字稍微往外挪一些，保证太阳升到任何整点都不会遮挡数字
           const rLabel = isMajor ? R + 11.8 : R + 10.6;
           const lx = cx + rLabel * Math.cos(ang);
           const ly = cy - rLabel * Math.sin(ang);
@@ -1816,11 +1903,11 @@
         let moonMarkersHtml = '';
         if (state.todayMoonRise) {
           const a = timeTo24hAngle(getCityLocalHours(state.todayMoonRise.time, state.offsetSec));
-          moonMarkersHtml += `<circle cx="${(cx + R * Math.cos(a)).toFixed(2)}" cy="${(cy - R * Math.sin(a)).toFixed(2)}" r="2.1" fill="#0ea5e9" opacity="0.9" />`;
+          moonMarkersHtml += `<circle cx="${(cx + R * Math.cos(a)).toFixed(2)}" cy="${(cy - R * Math.sin(a)).toFixed(2)}" r="2.1" fill="#38bdf8" stroke="#fcfbf7" stroke-width="0.45" />`;
         }
         if (state.todayMoonSet) {
           const a = timeTo24hAngle(getCityLocalHours(state.todayMoonSet.time, state.offsetSec));
-          moonMarkersHtml += `<circle cx="${(cx + R * Math.cos(a)).toFixed(2)}" cy="${(cy - R * Math.sin(a)).toFixed(2)}" r="2.1" fill="#0ea5e9" opacity="0.9" />`;
+          moonMarkersHtml += `<circle cx="${(cx + R * Math.cos(a)).toFixed(2)}" cy="${(cy - R * Math.sin(a)).toFixed(2)}" r="2.1" fill="#38bdf8" stroke="#fcfbf7" stroke-width="0.45" />`;
         }
 
         const sunRadius = R;
@@ -1836,6 +1923,38 @@
         const nowClockStr = formatCityHm(state.nowMs, state.offsetSec);
         const sunTitle = `太阳（当前 ${nowClockStr} · 日出 ${state.sunriseLabel} / 日落 ${state.sunsetLabel}）`;
         const moonTitle = `月亮：${moonName}（照明 ${moonPct}% · 月出 ${state.moonriseLabel} / 月落 ${state.moonsetLabel}）`;
+
+        // 素雅天文腕表式细长指针：昼区海青单色细针 / 夜区冰银蓝柔光细针（无黑黄条纹）
+        const pointerDeg = (-nowAngle * 180) / Math.PI;
+        let pointerHtml = '';
+        if (state.isDaytime) {
+          pointerHtml = `
+            <g transform="translate(${cx}, ${cy}) rotate(${pointerDeg.toFixed(2)})">
+              <title>当前时刻指针 ${nowClockStr}</title>
+              <path d="M -8.5 0 L -6.5 -0.75 L 0 -1.05 L 57.5 -0.35 L 60.5 0 L 57.5 0.35 L 0 1.05 L -6.5 0.75 Z"
+                    fill="#266f88" />
+              <circle cx="-6.2" cy="0" r="1.45" fill="#ffffff" stroke="#266f88" stroke-width="0.85" />
+              <circle cx="0" cy="0" r="2.6" fill="#266f88" stroke="#ffffff" stroke-width="0.6" />
+              <circle cx="0" cy="0" r="0.95" fill="#ffffff" />
+            </g>
+          `;
+        } else {
+          const nightPtrColor = nightIsDark ? '#bae6fd' : '#266f88';
+          const nightPtrEdge = nightIsDark ? '#1c354f' : '#ffffff';
+          const nightPtrGlow = nightIsDark ? 'rgba(125, 211, 252, 0.34)' : 'rgba(38, 111, 136, 0.16)';
+          pointerHtml = `
+            <g transform="translate(${cx}, ${cy}) rotate(${pointerDeg.toFixed(2)})">
+              <title>当前时刻指针 ${nowClockStr}</title>
+              <path d="M -8.5 0 L 0 -1.9 L 58.2 -0.9 L 61.8 0 L 58.2 0.9 L 0 1.9 Z"
+                    fill="${nightPtrGlow}" />
+              <path d="M -8.5 0 L -6.5 -0.75 L 0 -1.05 L 57.5 -0.35 L 60.5 0 L 57.5 0.35 L 0 1.05 L -6.5 0.75 Z"
+                    fill="${nightPtrColor}" stroke="${nightPtrEdge}" stroke-width="0.35" stroke-linejoin="round" />
+              <circle cx="-6.2" cy="0" r="1.45" fill="${nightPtrEdge}" stroke="${nightPtrColor}" stroke-width="0.85" />
+              <circle cx="0" cy="0" r="2.6" fill="${nightPtrColor}" stroke="${nightPtrEdge}" stroke-width="0.6" />
+              <circle cx="0" cy="0" r="0.95" fill="${nightPtrEdge}" />
+            </g>
+          `;
+        }
 
         const starElementHtml = (!state.isDaytime && !state.isMoonVisible)
           ? `
@@ -1863,10 +1982,13 @@
             <g>
               <title>${moonTitle}</title>
               <circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${(moonR + 2.2).toFixed(2)}" fill="url(#moonHaloGrad)" />
-              ${buildMoonPhaseSvg(mx, my, moonR, state.moonIllum.phase, state.moonIllum.fraction, state.lat < 0)}
+              ${buildMoonPhaseSvg(mx, my, moonR, state.moonIllum.phase, state.moonIllum.fraction, state.lat < 0, nightIsDark)}
             </g>
           `
           : '';
+
+        const dayLabelFill = '#6b7e89';
+        const nightLabelFill = nightIsDark ? '#a9c3dc' : '#4f6570';
 
         return `
           <svg class="celestial-svg" viewBox="0 0 176 176" role="img" aria-label="24小时制表盘日月出落实时演示">
@@ -1881,8 +2003,8 @@
                 <stop offset="100%" stop-color="rgba(255, 160, 32, 0)" />
               </radialGradient>
               <radialGradient id="moonHaloGrad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stop-color="rgba(56, 189, 248, 0.28)" />
-                <stop offset="100%" stop-color="rgba(56, 189, 248, 0)" />
+                <stop offset="0%" stop-color="rgba(125, 211, 252, 0.36)" />
+                <stop offset="100%" stop-color="rgba(125, 211, 252, 0)" />
               </radialGradient>
               <radialGradient id="starBodyGrad" cx="40%" cy="35%" r="65%">
                 <stop offset="0%" stop-color="#fff7ae" />
@@ -1890,27 +2012,25 @@
                 <stop offset="100%" stop-color="#eab308" />
               </radialGradient>
               <radialGradient id="starHaloGrad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stop-color="rgba(250, 204, 21, 0.40)" />
+                <stop offset="0%" stop-color="rgba(250, 204, 21, 0.45)" />
                 <stop offset="100%" stop-color="rgba(250, 204, 21, 0)" />
               </radialGradient>
             </defs>
 
-            ${moonSectorHtml}
-            ${daySectorHtml}
+            ${sectorsHtml}
 
-            <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#d5dde1" stroke-width="1.2" />
+            <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#b9c8d1" stroke-width="1.2" />
 
             ${dialTicksHtml}
-            ${sectorSolidLinesHtml}
+            ${sectorHorizonDotsHtml}
             ${dialLabelsHtml}
             ${sunLabelsOnRingHtml}
 
-            <text x="${cx}" y="${cy - 24}" dy="0.35em" text-anchor="middle" font-size="10.5" font-weight="600" fill="#c96c1f" opacity="0.88">昼</text>
-            <text x="${cx}" y="${cy + 24}" dy="0.35em" text-anchor="middle" font-size="10.5" font-weight="600" fill="#4f6570" opacity="0.88">夜</text>
-
-            <circle cx="${cx}" cy="${cy}" r="2.3" fill="#566b76" />
+            <text x="${cx}" y="${cy - 24}" dy="0.35em" text-anchor="middle" font-size="10.5" font-weight="600" fill="${dayLabelFill}" opacity="0.82">昼</text>
+            <text x="${cx}" y="${cy + 24}" dy="0.35em" text-anchor="middle" font-size="10.5" font-weight="600" fill="${nightLabelFill}" opacity="0.88">夜</text>
 
             ${moonMarkersHtml}
+            ${pointerHtml}
             ${starElementHtml}
             ${moonElementHtml}
             ${sunElementHtml}
